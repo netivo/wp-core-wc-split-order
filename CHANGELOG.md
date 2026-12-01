@@ -1,5 +1,18 @@
 # Changelog
 
+## Version 1.1.0
+
+- Added manual order splitting in the admin panel ("Podziel zamówienie" meta box): whole or partial item quantities, prefilled with quantity missing in stock, optional shipping cost, status and note for the new order
+- Admin order view lists all related split orders (source and every split-out order)
+- Added notice under the checkout split checkbox explaining that without splitting the order waits for all products
+- Cart and checkout items that are out of stock are marked with "Brak na stanie – oczekuje na dostawę" label
+- Extracted shared splitting logic into `Splitter` class
+- Fixed stock checks for variable products (variation stock is used instead of parent product)
+- Fixed split order losing product variation
+- Fixed products with stock exactly equal to the ordered quantity being treated as missing
+- Fixed stock reduction meta when moving items between orders
+- Added nonce verification to split shipping AJAX request
+
 ## Version 1.0.2
 
 - Fixed split order handling for proforma payments and order received page

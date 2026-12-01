@@ -39,6 +39,7 @@ class Checkout {
 		$this->splitter = $splitter ?? new Splitter();
 
 		add_action( 'woocommerce_review_order_before_shipping', array( $this, 'add_split_shipping_option_in_table' ) );
+		add_filter( 'woocommerce_cart_item_name', array( $this, 'add_missing_stock_label' ), 20, 3 );
 		add_filter( 'woocommerce_package_rates', array( $this, 'update_shipping_costs' ), 100, 2 );
 		add_filter( 'woocommerce_cart_shipping_method_full_label', array(
 			$this,
@@ -78,7 +79,7 @@ class Checkout {
 			return;
 		}
 
-		$split_shipping = WC()->session->get( 'split_shipping', false );
+		$split_shipping = (bool) WC()->session->get( 'split_shipping', false );
 		?>
         <tr class="woocommerce-shipping-totals-shipping-split">
             <th colspan="2">
@@ -87,13 +88,72 @@ class Checkout {
                            name="split_shipping"
                            id="split_shipping"
                            value="1"
+                           aria-describedby="nt-split-order-notice"
 						<?php checked( $split_shipping, true ); ?>
                     />
 					<?php esc_html_e( 'Podzielić zamówienie?', 'netivo' ); ?>
                 </label>
+                <div id="nt-split-order-notice"
+                     class="nt-split-order-notice <?php echo $split_shipping ? 'nt-split-order-notice--split' : 'nt-split-order-notice--wait'; ?>">
+					<?php echo wp_kses_post( $this->get_split_notice( $split_shipping ) ); ?>
+                </div>
             </th>
         </tr>
 		<?php
+	}
+
+	/**
+	 * Returns the notice displayed under the split checkbox, depending on whether the split is selected.
+	 *
+	 * @param bool $split_shipping Whether the customer selected the split.
+	 *
+	 * @return string Notice HTML (filterable with `nt_split_order_checkout_notice`).
+	 */
+	public function get_split_notice( bool $split_shipping ): string {
+		if ( $split_shipping ) {
+			$notice = __( 'Produkty dostępne wyślemy od razu, a brakujące w osobnym zamówieniu, gdy tylko będą dostępne.', 'netivo' );
+			if ( Module::duplicate_delivery_cost() ) {
+				$notice .= ' ' . __( 'Koszt dostawy zostanie naliczony za każdą przesyłkę.', 'netivo' );
+			}
+		} else {
+			$notice = '<strong>' . __( 'Część produktów jest obecnie niedostępna.', 'netivo' ) . '</strong> '
+			          . __( 'Jeśli nie zaznaczysz podziału, całe zamówienie zostanie wysłane dopiero po skompletowaniu wszystkich produktów.', 'netivo' );
+		}
+
+		return (string) apply_filters( 'nt_split_order_checkout_notice', $notice, $split_shipping );
+	}
+
+	/**
+	 * Appends an "out of stock" label to the names of cart items that are (partially) unavailable,
+	 * in the cart and in the checkout order review. Shown only when the order can be split (respects module config).
+	 *
+	 * @param string $name Item name HTML.
+	 * @param array $cart_item Cart item data.
+	 * @param string $cart_item_key Cart item key.
+	 *
+	 * @return string
+	 */
+	public function add_missing_stock_label( $name, $cart_item, $cart_item_key ): string {
+		$name = (string) $name;
+		if ( ! $this->can_order_be_split() ) {
+			return $name;
+		}
+
+		$missing = $this->get_products_to_split()[ $cart_item_key ] ?? 0;
+		if ( $missing <= 0 ) {
+			return $name;
+		}
+
+		$quantity = $cart_item['quantity'] ?? 0;
+		if ( $missing >= $quantity ) {
+			$label = __( 'Brak na stanie – oczekuje na dostawę', 'netivo' );
+		} else {
+			$label = sprintf( __( 'Brakuje %1$s z %2$s szt. – oczekuje na dostawę', 'netivo' ), $missing, $quantity );
+		}
+
+		$label = (string) apply_filters( 'nt_split_order_missing_stock_label', $label, $missing, $cart_item, $cart_item_key );
+
+		return $name . ' <span class="nt-split-order-missing">' . esc_html( $label ) . '</span>';
 	}
 
 	/**
@@ -416,7 +476,8 @@ class Checkout {
 
 	/**
 	 * Retrieves the products that need to be split based on stock availability.
-	 * If no order is supplied, it evaluates the cart items (result cached per request). Otherwise, it evaluates the order items.
+	 * If no order is supplied, it evaluates the cart items (result cached per request until cart contents change).
+	 * Otherwise, it evaluates the order items.
 	 *
 	 * @param WC_Order|null $order An optional WooCommerce order object. If null, the method evaluates the cart instead of an order.
 	 *
@@ -427,15 +488,28 @@ class Checkout {
 			return $this->splitter->get_missing_in_order( $order );
 		}
 
-		global $products_to_split;
-		if ( $products_to_split !== null ) {
-			return $products_to_split;
-		}
-		if ( WC()->cart ) {
-			$products_to_split = $this->splitter->get_missing_in_cart( WC()->cart );
+		$cart = WC()->cart;
+		if ( ! $cart ) {
+			return array();
 		}
 
-		return $products_to_split ?? array();
+		$contents = array();
+		foreach ( $cart->get_cart() as $key => $cart_item ) {
+			$contents[ $key ] = $cart_item['quantity'] ?? 0;
+		}
+		$hash = md5( serialize( $contents ) );
+
+		global $products_to_split;
+		if ( is_array( $products_to_split ) && ( $products_to_split['hash'] ?? null ) === $hash ) {
+			return $products_to_split['items'];
+		}
+
+		$products_to_split = array(
+			'hash'  => $hash,
+			'items' => $this->splitter->get_missing_in_cart( $cart ),
+		);
+
+		return $products_to_split['items'];
 	}
 
 	/**

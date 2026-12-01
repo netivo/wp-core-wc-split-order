@@ -124,6 +124,12 @@ class Module {
 	 */
 	public function enqueue_scripts(): void {
 		if ( is_checkout() || is_cart() ) {
+			wp_enqueue_style(
+				'nt-split-orders',
+				self::get_module_uri() . '/dist/split-orders.css',
+				array(),
+				'1.1.0'
+			);
 
 			wp_enqueue_script(
 				'nt-split-orders',

@@ -71,6 +71,12 @@ if ( ! function_exists( 'wp_enqueue_script' ) ) {
 	}
 }
 
+if ( ! function_exists( 'wp_enqueue_style' ) ) {
+	function wp_enqueue_style( $handle, $src = '', $deps = array(), $ver = false, $media = 'all' ) {
+		$GLOBALS['wp_styles'][] = compact( 'handle', 'src', 'deps', 'ver', 'media' );
+	}
+}
+
 if ( ! function_exists( 'wp_localize_script' ) ) {
 	function wp_localize_script( $handle, $object_name, $l10n ) {
 		$GLOBALS['wp_localize'][ $handle ] = array(

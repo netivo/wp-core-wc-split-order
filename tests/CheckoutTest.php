@@ -7,6 +7,8 @@ namespace Netivo\Module\WooCommerce\SplitOrder\Tests;
 use Netivo\Module\WooCommerce\SplitOrder\Checkout;
 use PHPUnit\Framework\TestCase;
 use Brain\Monkey;
+use Brain\Monkey\Functions;
+use Mockery;
 
 final class CheckoutTest extends TestCase {
 	protected function setUp(): void {
@@ -14,10 +16,12 @@ final class CheckoutTest extends TestCase {
 		$GLOBALS['wp_actions']         = [];
 		$GLOBALS['wp_filters']         = [];
 		$GLOBALS['wp_removed_actions'] = [];
+		$GLOBALS['products_to_split']  = null;
 	}
 
 	protected function tearDown(): void {
 		Monkey\tearDown();
+		Mockery::close();
 	}
 
 	public function test_constructor_registers_expected_hooks_and_filters(): void {
@@ -36,6 +40,7 @@ final class CheckoutTest extends TestCase {
 		$this->assertContains( 'woocommerce_order_details_before_order_table', $hooks );
 
 		$this->assertContains( 'woocommerce_package_rates', $filters );
+		$this->assertContains( 'woocommerce_cart_item_name', $filters );
 		$this->assertContains( 'woocommerce_cart_shipping_method_full_label', $filters );
 		$this->assertContains( 'woocommerce_order_number', $filters );
 		$this->assertContains( 'woocommerce_get_formatted_order_total', $filters );
@@ -58,5 +63,115 @@ final class CheckoutTest extends TestCase {
 		$plain = 'Kurier: 10,00 zł';
 		$out2  = $checkout->modify_double_delivery_label( $plain, null );
 		$this->assertSame( 'Kurier: 10,00 zł', $out2 );
+	}
+
+	/**
+	 * Sets up WC() with a cart holding given items (cart key => [product stock, quantity]) and session split flag.
+	 */
+	private function setup_cart( array $items, bool $split = false ): object {
+		$products   = array();
+		$cart_items = array();
+		$i          = 1;
+		foreach ( $items as $key => [ $stock, $qty ] ) {
+			$product = Mockery::mock( 'WC_Product' );
+			$product->shouldReceive( 'managing_stock' )->andReturn( true );
+			$product->shouldReceive( 'get_stock_quantity' )->andReturn( $stock );
+			$products[ $i ]     = $product;
+			$cart_items[ $key ] = array( 'product_id' => $i, 'variation_id' => 0, 'quantity' => $qty );
+			$i ++;
+		}
+
+		$cart = Mockery::mock( 'WC_Cart' );
+		$cart->shouldReceive( 'get_cart' )->andReturnUsing( function () use ( &$cart_items ) {
+			return $cart_items;
+		} );
+
+		$session = Mockery::mock( 'WC_Session' );
+		$session->shouldReceive( 'get' )->with( 'split_shipping', false )->andReturn( $split );
+
+		$wc          = new \stdClass();
+		$wc->cart    = $cart;
+		$wc->session = $session;
+		$wc->items   = &$cart_items;
+
+		Functions\when( 'WC' )->justReturn( $wc );
+		Functions\when( 'wc_get_product' )->alias( fn( $id ) => $products[ $id ] ?? false );
+		Functions\when( 'apply_filters' )->returnArg( 2 );
+
+		return $wc;
+	}
+
+	public function test_missing_stock_label_for_whole_and_partial_items(): void {
+		$this->setup_cart( array(
+			'a' => array( 0, 5 ),
+			'b' => array( 10, 50 ),
+			'c' => array( 100, 5 ),
+		) );
+		$checkout = new Checkout();
+
+		$this->assertSame(
+			'Kawa <span class="nt-split-order-missing">Brak na stanie – oczekuje na dostawę</span>',
+			$checkout->add_missing_stock_label( 'Kawa', array( 'quantity' => 5 ), 'a' )
+		);
+		$this->assertSame(
+			'Herbata <span class="nt-split-order-missing">Brakuje 40 z 50 szt. – oczekuje na dostawę</span>',
+			$checkout->add_missing_stock_label( 'Herbata', array( 'quantity' => 50 ), 'b' )
+		);
+		$this->assertSame( 'Cukier', $checkout->add_missing_stock_label( 'Cukier', array( 'quantity' => 5 ), 'c' ) );
+	}
+
+	public function test_missing_stock_label_not_shown_when_nothing_is_missing(): void {
+		$this->setup_cart( array( 'a' => array( 10, 5 ) ) );
+
+		$this->assertSame( 'Kawa', ( new Checkout() )->add_missing_stock_label( 'Kawa', array( 'quantity' => 5 ), 'a' ) );
+	}
+
+	public function test_missing_products_cache_is_refreshed_when_cart_changes(): void {
+		$wc       = $this->setup_cart( array( 'a' => array( 10, 5 ) ) );
+		$checkout = new Checkout();
+
+		$this->assertSame( 'Kawa', $checkout->add_missing_stock_label( 'Kawa', array( 'quantity' => 5 ), 'a' ) );
+
+		$wc->items['a']['quantity'] = 12;
+
+		$this->assertStringContainsString(
+			'Brakuje 2 z 12 szt.',
+			$checkout->add_missing_stock_label( 'Kawa', array( 'quantity' => 12 ), 'a' )
+		);
+	}
+
+	public function test_split_option_row_shows_wait_notice_when_not_split(): void {
+		$this->setup_cart( array( 'a' => array( 0, 5 ) ), false );
+
+		ob_start();
+		( new Checkout() )->add_split_shipping_option_in_table();
+		$html = ob_get_clean();
+
+		$this->assertStringContainsString( 'aria-describedby="nt-split-order-notice"', $html );
+		$this->assertStringContainsString( 'nt-split-order-notice--wait', $html );
+		$this->assertStringContainsString( 'zostanie wysłane dopiero po skompletowaniu wszystkich produktów', $html );
+		$this->assertStringNotContainsString( 'checked=', $html );
+	}
+
+	public function test_split_option_row_shows_split_notice_when_split(): void {
+		$this->setup_cart( array( 'a' => array( 0, 5 ) ), true );
+
+		ob_start();
+		( new Checkout() )->add_split_shipping_option_in_table();
+		$html = ob_get_clean();
+
+		$this->assertStringContainsString( 'nt-split-order-notice--split', $html );
+		$this->assertStringContainsString( 'Produkty dostępne wyślemy od razu', $html );
+		$this->assertStringContainsString( 'Koszt dostawy zostanie naliczony za każdą przesyłkę.', $html );
+		$this->assertStringContainsString( 'checked="checked"', $html );
+	}
+
+	public function test_split_option_row_hidden_when_nothing_is_missing(): void {
+		$this->setup_cart( array( 'a' => array( 10, 5 ) ) );
+
+		ob_start();
+		( new Checkout() )->add_split_shipping_option_in_table();
+
+		$this->assertSame( '', ob_get_clean() );
 	}
 }

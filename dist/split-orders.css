@@ -1,0 +1,28 @@
+.nt-split-order-notice {
+  margin: 0.5em 0 0;
+  padding: 0.75em 1em;
+  border-left: 4px solid #dba617;
+  background: #fcf9e8;
+  color: #1e1e1e;
+  font-weight: normal;
+  font-size: 0.9em;
+  line-height: 1.5;
+  text-align: left;
+}
+
+.nt-split-order-notice strong {
+  font-weight: 700;
+}
+
+.nt-split-order-notice--split {
+  border-left-color: #00a32a;
+  background: #edfaef;
+}
+
+.nt-split-order-missing {
+  display: block;
+  margin-top: 0.25em;
+  color: #b32d2e;
+  font-size: 0.85em;
+  font-weight: 600;
+}
