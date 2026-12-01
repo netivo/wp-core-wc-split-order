@@ -1,5 +1,9 @@
 # Changelog
 
+## Version 1.1.1
+
+- Admin split meta box shows quantity available for the order instead of negative shop stock (shop stock shown below when it differs)
+
 ## Version 1.1.0
 
 - Added manual order splitting in the admin panel ("Podziel zamówienie" meta box): whole or partial item quantities, prefilled with quantity missing in stock, optional shipping cost, status and note for the new order

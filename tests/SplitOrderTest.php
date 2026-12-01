@@ -210,6 +210,41 @@ final class SplitOrderTest extends TestCase {
 		$this->assertSame( 'nt-split-order-admin', $GLOBALS['wp_scripts'][0]['handle'] );
 	}
 
+	public function test_render_meta_box_shows_quantity_available_for_order_instead_of_negative_stock(): void {
+		Functions\when( 'wc_stock_amount' )->alias( fn( $v ) => (int) $v );
+
+		// 7 in stock, 50 ordered and already reduced -> shop stock -43.
+		$reduced_product = Mockery::mock( 'WC_Product' );
+		$reduced_product->shouldReceive( 'managing_stock' )->andReturn( true );
+		$reduced_product->shouldReceive( 'get_stock_quantity' )->andReturn( - 43 );
+		$reduced_product->shouldReceive( 'get_sku' )->andReturn( 'gm-bas-012' );
+
+		$plain_product = Mockery::mock( 'WC_Product' );
+		$plain_product->shouldReceive( 'managing_stock' )->andReturn( true );
+		$plain_product->shouldReceive( 'get_stock_quantity' )->andReturn( 8 );
+		$plain_product->shouldReceive( 'get_sku' )->andReturn( 'gm-bas-023' );
+
+		$reduced = $this->item( 'Zestaw podstawek okrągłych', 50 );
+		$reduced->add_meta_data( '_reduced_stock', 50 );
+		$reduced->product = $reduced_product;
+
+		$plain          = $this->item( 'Zestaw podstawek kwadratowych', 1 );
+		$plain->product = $plain_product;
+
+		$order = $this->order( array( 1 => $reduced, 2 => $plain ) );
+		$order->shouldReceive( 'get_id' )->andReturn( 100 );
+
+		ob_start();
+		( new SplitOrder( new Splitter() ) )->render_meta_box( $order );
+		$html = ob_get_clean();
+
+		$this->assertStringContainsString( 'Dostępne dla zamówienia', $html );
+		$this->assertMatchesRegularExpression( '#<td>\s*7<br/><small>stan w sklepie: -43</small></td>#', $html );
+		$this->assertMatchesRegularExpression( '#<td>\s*8</td>#', $html, 'No shop stock note when it equals available quantity' );
+		$this->assertMatchesRegularExpression( '/data-item-id="1"[^>]*value="43"/s', $html );
+		$this->assertMatchesRegularExpression( '/data-item-id="2"[^>]*value="0"/s', $html );
+	}
+
 	public function test_render_meta_box_shows_reason_for_blocked_order(): void {
 		$splitter = Mockery::mock( Splitter::class );
 		$splitter->shouldNotReceive( 'get_missing_in_order' );

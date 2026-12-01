@@ -84,6 +84,15 @@ final class SplitterTest extends TestCase {
 		$this->assertEquals( 40, $splitter->get_missing_quantity( $this->managed_product( - 40 ), 50, 50 ) );
 	}
 
+	public function test_available_quantity_adds_back_reduced_stock(): void {
+		$splitter = new Splitter();
+
+		$this->assertSame( 7, $splitter->get_available_quantity( $this->managed_product( - 43 ), 50 ) );
+		$this->assertSame( 8, $splitter->get_available_quantity( $this->managed_product( 8 ) ) );
+		$this->assertSame( 0, $splitter->get_available_quantity( $this->managed_product( - 60 ), 50 ), 'Never negative' );
+		$this->assertNull( $splitter->get_available_quantity( $this->unmanaged_product( 'instock' ) ) );
+	}
+
 	public function test_missing_quantity_for_unmanaged_stock(): void {
 		$splitter = new Splitter();
 

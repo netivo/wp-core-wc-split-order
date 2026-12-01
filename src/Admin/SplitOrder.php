@@ -126,7 +126,7 @@ class SplitOrder {
                 <tr>
                     <th><?php echo esc_html__( 'Produkt', 'netivo' ); ?></th>
                     <th><?php echo esc_html__( 'Zamówiono', 'netivo' ); ?></th>
-                    <th><?php echo esc_html__( 'Stan magazynowy', 'netivo' ); ?></th>
+                    <th><?php echo esc_html__( 'Dostępne dla zamówienia', 'netivo' ); ?></th>
                     <th><?php echo esc_html__( 'Przenieś do nowego zamówienia', 'netivo' ); ?></th>
                 </tr>
                 </thead>
@@ -147,7 +147,7 @@ class SplitOrder {
 							<?php endif; ?>
                         </td>
                         <td><?php echo esc_html( $item->get_quantity() ); ?></td>
-                        <td><?php echo esc_html( $this->get_stock_label( $product ) ); ?></td>
+                        <td><?php $this->render_stock_cell( $item, $product ); ?></td>
                         <td>
                             <input type="number"
                                    class="nt-split-qty small-text"
@@ -390,20 +390,48 @@ class SplitOrder {
 	}
 
 	/**
-	 * Returns a human-readable stock label for the meta box.
+	 * Renders the "available for this order" cell.
 	 *
+	 * For products managing stock it shows the quantity available for this order (stock already reduced by
+	 * the order is added back), with the current shop stock below when it differs - e.g. "7" and
+	 * "stan w sklepie: -43" for 50 ordered units when only 7 were in stock.
+	 *
+	 * @param WC_Order_Item_Product $item Order item.
 	 * @param WC_Product|null|false $product Product.
+	 *
+	 * @return void
+	 */
+	protected function render_stock_cell( WC_Order_Item_Product $item, $product ): void {
+		if ( ! $product instanceof WC_Product ) {
+			echo '—';
+
+			return;
+		}
+
+		$reduced   = (float) $item->get_meta( '_reduced_stock', true );
+		$available = $this->splitter->get_available_quantity( $product, $reduced );
+		if ( $available === null ) {
+			echo esc_html( $this->get_stock_status_label( $product ) );
+
+			return;
+		}
+
+		echo esc_html( $available );
+
+		$stock = (float) $product->get_stock_quantity();
+		if ( $stock != $available ) {
+			echo '<br/><small>' . esc_html( sprintf( __( 'stan w sklepie: %s', 'netivo' ), wc_stock_amount( $stock ) ) ) . '</small>';
+		}
+	}
+
+	/**
+	 * Returns a human-readable stock status label for products not managing stock.
+	 *
+	 * @param WC_Product $product Product.
 	 *
 	 * @return string
 	 */
-	protected function get_stock_label( $product ): string {
-		if ( ! $product instanceof WC_Product ) {
-			return '—';
-		}
-		if ( $product->managing_stock() ) {
-			return (string) wc_stock_amount( $product->get_stock_quantity() );
-		}
-
+	protected function get_stock_status_label( WC_Product $product ): string {
 		return match ( $product->get_stock_status() ) {
 			'instock' => __( 'Dostępny', 'netivo' ),
 			'onbackorder' => __( 'Na zamówienie', 'netivo' ),

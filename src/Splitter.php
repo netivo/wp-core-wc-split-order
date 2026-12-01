@@ -39,14 +39,38 @@ class Splitter {
 			return 0;
 		}
 
-		if ( $product->managing_stock() ) {
-			$available = (float) $product->get_stock_quantity() + (float) $already_reduced;
-			$missing   = $quantity - max( 0, $available );
+		$available = $this->get_available_quantity( $product, $already_reduced );
+		if ( $available !== null ) {
+			$missing = $quantity - $available;
 
 			return $missing > 0 ? $missing : 0;
 		}
 
 		return $product->get_stock_status() === 'instock' ? 0 : $quantity;
+	}
+
+	/**
+	 * Returns how many units are available for the request (order item or cart item).
+	 *
+	 * Stock already reduced for this request is added back, so for an order whose stock was reduced
+	 * (e.g. stock 7, ordered 50, current stock -43) the result is 7, not -43.
+	 *
+	 * @param WC_Product $product Product (or variation) to check.
+	 * @param int|float $already_reduced Quantity already deducted from stock for this request (`_reduced_stock` meta).
+	 *
+	 * @return int|float|null Available quantity (never negative), or null when the product does not manage stock.
+	 */
+	public function get_available_quantity( WC_Product $product, int|float $already_reduced = 0 ): int|float|null {
+		if ( ! $product->managing_stock() ) {
+			return null;
+		}
+
+		$available = (float) $product->get_stock_quantity() + (float) $already_reduced;
+		if ( $available <= 0 ) {
+			return 0;
+		}
+
+		return floor( $available ) == $available ? (int) $available : $available;
 	}
 
 	/**
