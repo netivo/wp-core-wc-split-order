@@ -1,5 +1,9 @@
 # Changelog
 
+## Version 1.1.2
+
+- Fixed admin split failing with "-1" response: the meta box form duplicated the meta box wrapper ID, so the script read the nonce and order ID from the wrong element
+
 ## Version 1.1.1
 
 - Admin split meta box shows quantity available for the order instead of negative shop stock (shop stock shown below when it differs)

@@ -115,7 +115,7 @@ class SplitOrder {
 
 		$missing = $this->splitter->get_missing_in_order( $order );
 		?>
-        <div id="nt-split-order"
+        <div class="nt-split-order-form"
              data-order-id="<?php echo esc_attr( $order->get_id() ); ?>"
              data-nonce="<?php echo esc_attr( wp_create_nonce( self::NONCE_ACTION ) ); ?>">
             <p class="description">
@@ -449,7 +449,7 @@ class SplitOrder {
 			'nt-split-order-admin',
 			Module::get_module_uri() . '/dist/admin-split-order.js',
 			array( 'jquery' ),
-			'1.1.0',
+			'1.1.2',
 			true
 		);
 

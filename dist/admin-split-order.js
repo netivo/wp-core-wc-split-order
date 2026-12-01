@@ -12,7 +12,8 @@ jQuery( function ( $ ) {
     e.preventDefault();
 
     var $button = $( this );
-    var $box = $( '#nt-split-order' );
+    // Not "#nt-split-order" - that ID belongs to the meta box wrapper rendered by WordPress (add_meta_box ID).
+    var $box = $button.closest( '.nt-split-order-form' );
     var $spinner = $box.find( '.spinner' );
     var quantities = {};
 

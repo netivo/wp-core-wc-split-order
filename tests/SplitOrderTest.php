@@ -203,6 +203,9 @@ final class SplitOrderTest extends TestCase {
 		$html = ob_get_clean();
 
 		$this->assertStringContainsString( 'data-order-id="100"', $html );
+		// The meta box wrapper rendered by WordPress already uses the "nt-split-order" ID - it must not be duplicated.
+		$this->assertStringNotContainsString( 'id="nt-split-order"', $html );
+		$this->assertStringContainsString( 'class="nt-split-order-form"', $html );
 		$this->assertMatchesRegularExpression( '/data-item-id="1"[^>]*max="50"[^>]*value="40"/s', $html );
 		$this->assertMatchesRegularExpression( '/data-item-id="2"[^>]*max="3"[^>]*value="0"/s', $html );
 		$this->assertStringContainsString( '<option value="processing" selected="selected">', $html );
