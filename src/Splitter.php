@@ -264,6 +264,34 @@ class Splitter {
 	}
 
 	/**
+	 * Marks the target order as "stock reduced" when the source order already had its stock reduced.
+	 *
+	 * Moved items carry their `_reduced_stock` meta, so stock is never reduced twice. Without the order level flag,
+	 * however, cancelling the target order (e.g. while still pending) would not restore stock. Call after both
+	 * orders are saved.
+	 *
+	 * @param WC_Order $source Order the items were moved from.
+	 * @param WC_Order $target Order the items were moved to.
+	 *
+	 * @return void
+	 */
+	public function copy_stock_reduced_flag( WC_Order $source, WC_Order $target ): void {
+		$store = $source->get_data_store();
+		if ( empty( $store ) || ! $store->get_stock_reduced( $source->get_id() ) ) {
+			return;
+		}
+
+		if ( method_exists( $target, 'set_order_stock_reduced' ) ) {
+			$target->set_order_stock_reduced( true );
+			$target->save();
+
+			return;
+		}
+
+		$target->get_data_store()->set_stock_reduced( $target->get_id(), true );
+	}
+
+	/**
 	 * Creates an empty product order item. Separate method so tests can replace it.
 	 *
 	 * @return WC_Order_Item_Product

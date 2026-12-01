@@ -8,6 +8,7 @@ if ( file_exists( $autoload ) ) {
 }
 
 require_once __DIR__ . '/Stubs/WC_Order_Item_Product.php';
+require_once __DIR__ . '/Stubs/WC_Order_Item_Shipping.php';
 
 // Minimal WordPress function stubs used by the module
 if ( ! function_exists( 'get_template_directory' ) ) {
@@ -99,6 +100,10 @@ if ( ! function_exists( 'remove_action' ) ) {
 
 if ( ! function_exists( 'wc_get_order' ) ) {
 	function wc_get_order( $id ) {
+		if ( isset( $GLOBALS['wc_orders'] ) && is_array( $GLOBALS['wc_orders'] ) ) {
+			return $GLOBALS['wc_orders'][ (int) $id ] ?? false;
+		}
+
 		return $GLOBALS['wc_order_mock'] ?? null;
 	}
 }
@@ -125,6 +130,26 @@ if ( ! function_exists( 'checked' ) ) {
 	function checked( $checked, $current = true ) {
 		if ( $checked == $current ) {
 			echo 'checked="checked"';
+		}
+	}
+}
+
+foreach ( array( 'esc_html', 'esc_attr', 'esc_url', 'esc_textarea' ) as $nt_escape_fn ) {
+	if ( ! function_exists( $nt_escape_fn ) ) {
+		eval( "function {$nt_escape_fn}( \$text ) { return (string) \$text; }" );
+	}
+}
+
+if ( ! function_exists( 'esc_html__' ) ) {
+	function esc_html__( $text, $domain = null ) {
+		return $text;
+	}
+}
+
+if ( ! function_exists( 'selected' ) ) {
+	function selected( $selected, $current = true ) {
+		if ( (string) $selected === (string) $current ) {
+			echo 'selected="selected"';
 		}
 	}
 }

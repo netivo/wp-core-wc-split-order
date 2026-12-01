@@ -9,6 +9,8 @@
 
 namespace Netivo\Module\WooCommerce\SplitOrder\Admin;
 
+use Netivo\Module\WooCommerce\SplitOrder\Splitter;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	header( 'HTTP/1.0 403 Forbidden' );
 	exit;
@@ -24,6 +26,9 @@ class Panel {
 
 
 	public function __construct() {
-		new Order();
+		$splitter = new Splitter();
+
+		new Order( $splitter );
+		new SplitOrder( $splitter );
 	}
 }
