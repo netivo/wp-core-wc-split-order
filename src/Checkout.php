@@ -32,7 +32,12 @@ if ( ! defined( 'ABSPATH' ) ) {
  * - Conditionally split orders based on predefined rules.
  */
 class Checkout {
-	public function __construct() {
+
+	protected Splitter $splitter;
+
+	public function __construct( ?Splitter $splitter = null ) {
+		$this->splitter = $splitter ?? new Splitter();
+
 		add_action( 'woocommerce_review_order_before_shipping', array( $this, 'add_split_shipping_option_in_table' ) );
 		add_filter( 'woocommerce_package_rates', array( $this, 'update_shipping_costs' ), 100, 2 );
 		add_filter( 'woocommerce_cart_shipping_method_full_label', array(
@@ -228,6 +233,8 @@ class Checkout {
 	 */
 	#[NoReturn]
 	public function update_split_shipping_ajax(): void {
+		check_ajax_referer( 'nt-split-orders', 'nonce' );
+
 		if ( isset( $_POST['split_shipping'] ) ) {
 			$split_shipping = $_POST['split_shipping'] === 'true' || $_POST['split_shipping'] === true;
 
@@ -408,66 +415,32 @@ class Checkout {
 	}
 
 	/**
-	 * Retrieves a list of products that need to be split based on their stock status or quantity.
-	 * If no order is supplied, it evaluates the cart items. Otherwise, it evaluates the order items.
+	 * Retrieves the products that need to be split based on stock availability.
+	 * If no order is supplied, it evaluates the cart items (result cached per request). Otherwise, it evaluates the order items.
 	 *
 	 * @param WC_Order|null $order An optional WooCommerce order object. If null, the method evaluates the cart instead of an order.
 	 *
-	 * @return array An array of products or order items that need to be split due to stock issues.
-	 *               For cart evaluation, the array contains cart item data.
-	 *               For order evaluation, the array contains order item data indexed by their IDs.
+	 * @return array Missing quantity indexed by cart item key (cart) or order item ID (order).
 	 */
 	protected function get_products_to_split( ?WC_Order $order = null ): array {
-		if ( $order === null ) {
-			global $products_to_split;
-			if ( $products_to_split !== null ) {
-				return $products_to_split;
-			}
-			if ( WC()->cart ) {
-				$products_to_split = array();
-				foreach ( WC()->cart->get_cart() as $cart_item ) {
-					$c_product = wc_get_product( $cart_item['product_id'] );
-					if ( empty( $c_product ) ) {
-						continue;
-					}
-					if ( $c_product->get_manage_stock() ) {
-						if ( $c_product->get_stock_quantity() <= (int) $cart_item['quantity'] ) {
-							$products_to_split[] = $cart_item;
-						}
-					} else {
-						if ( $c_product->get_stock_status() !== 'instock' ) {
-							$products_to_split[] = $cart_item;
-						}
-					}
-				}
-			}
-
-			return $products_to_split ?? array();
-		} else {
-			$to_split = array();
-			foreach ( $order->get_items() as $order_item ) {
-				$c_product = wc_get_product( $order_item['product_id'] );
-				if ( empty( $c_product ) ) {
-					continue;
-				}
-				if ( $c_product->get_manage_stock() ) {
-					if ( $c_product->get_stock_quantity() <= $order_item->get_quantity() ) {
-						$to_split[ $order_item->get_id() ] = $order_item;
-					}
-				} else {
-					if ( $c_product->get_stock_status() !== 'instock' ) {
-						$to_split[ $order_item->get_id() ] = $order_item;
-					}
-				}
-			}
-
-			return $to_split;
+		if ( $order !== null ) {
+			return $this->splitter->get_missing_in_order( $order );
 		}
+
+		global $products_to_split;
+		if ( $products_to_split !== null ) {
+			return $products_to_split;
+		}
+		if ( WC()->cart ) {
+			$products_to_split = $this->splitter->get_missing_in_cart( WC()->cart );
+		}
+
+		return $products_to_split ?? array();
 	}
 
 	/**
-	 * Splits an order into two separate orders based on product stock availability or conditions.
-	 * The original order is updated, and a new order is created with split items.
+	 * Splits an order into two separate orders based on product stock availability.
+	 * Items with any missing quantity are moved (whole item) to a newly created order.
 	 *
 	 * @param WC_Order|int $order The WooCommerce order object or its ID to be split.
 	 * @param string|null $order_status Optional. The status to assign to the created split order.
@@ -499,7 +472,7 @@ class Checkout {
 			return 0;
 		}
 
-		$split_order = $this->clone_order( $order, $order_status );
+		$split_order = $this->splitter->clone_order( $order );
 
 		if ( Module::duplicate_delivery_cost() ) {
 			foreach ( $order->get_shipping_methods() as $shipping_item ) {
@@ -527,32 +500,15 @@ class Checkout {
 			}
 		}
 
-
-		foreach ( $products_to_split as $line_id => $pts ) {
-			$item_id = $split_order->add_product(
-				wc_get_product( $pts->get_product_id() ),
-				$pts->get_quantity(),
-				array(
-					'variation' => $pts->get_variation_id() ? $pts->get_variation_data() : array(),
-					'totals'    => array(
-						'subtotal'     => $pts->get_subtotal(),
-						'subtotal_tax' => $pts->get_subtotal_tax(),
-						'total'        => $pts->get_total(),
-						'tax'          => $pts->get_total_tax(),
-					)
-				)
-			);
-
-			if ( $item_id ) {
-				$new_item = $split_order->get_item( $item_id );
-				// Kopiowanie meta danych pozycji, jeśli istnieją
-				foreach ( $pts->get_meta_data() as $meta ) {
-					$new_item->add_meta_data( $meta->key, $meta->value, true );
-				}
-				$new_item->save();
-				$order->remove_item( $line_id );
+		// Checkout split always moves whole items.
+		$whole_items = array();
+		foreach ( array_keys( $products_to_split ) as $item_id ) {
+			$item = $order->get_item( $item_id );
+			if ( $item ) {
+				$whole_items[ $item_id ] = $item->get_quantity();
 			}
 		}
+		$this->splitter->move_items( $order, $split_order, $whole_items );
 
 		$order->calculate_totals();
 		$split_order->calculate_totals();
@@ -566,71 +522,6 @@ class Checkout {
 		$split_order->update_status( $target_status, __( 'Zamówienie wydzielone.', 'netivo' ), true );
 
 		return $split_order->get_id();
-	}
-
-	/**
-	 * Clones an existing WooCommerce order to create a new order with similar properties and metadata.
-	 * Optionally allows setting a custom order status for the newly created order.
-	 *
-	 * @param WC_Order $order The original WooCommerce order To jeobject to be cloned.
-	 * @param string|null $order_status Optional. The desired status for the new order. If null, the status from the original order is used.
-	 *
-	 * @return WC_Order The newly created WooCommerce order object.
-	 */
-	protected function clone_order( WC_Order $order, ?string $order_status = null ): WC_Order {
-		if ( ! is_a( $order, 'WC_Order' ) ) {
-			$order = wc_get_order( $order );
-		}
-
-		$new_order = wc_create_order( array(
-			'customer_id' => $order->get_customer_id(),
-		) );
-
-		$new_order->set_props( array(
-			'billing_first_name'   => $order->get_billing_first_name(),
-			'billing_last_name'    => $order->get_billing_last_name(),
-			'billing_company'      => $order->get_billing_company(),
-			'billing_address_1'    => $order->get_billing_address_1(),
-			'billing_address_2'    => $order->get_billing_address_2(),
-			'billing_city'         => $order->get_billing_city(),
-			'billing_state'        => $order->get_billing_state(),
-			'billing_postcode'     => $order->get_billing_postcode(),
-			'billing_country'      => $order->get_billing_country(),
-			'billing_email'        => $order->get_billing_email(),
-			'billing_phone'        => $order->get_billing_phone(),
-			'shipping_first_name'  => $order->get_shipping_first_name(),
-			'shipping_last_name'   => $order->get_shipping_last_name(),
-			'shipping_company'     => $order->get_shipping_company(),
-			'shipping_address_1'   => $order->get_shipping_address_1(),
-			'shipping_address_2'   => $order->get_shipping_address_2(),
-			'shipping_city'        => $order->get_shipping_city(),
-			'shipping_state'       => $order->get_shipping_state(),
-			'shipping_postcode'    => $order->get_shipping_postcode(),
-			'shipping_country'     => $order->get_shipping_country(),
-			'shipping_phone'       => $order->get_shipping_phone(),
-			'payment_method'       => $order->get_payment_method(),
-			'payment_method_title' => $order->get_payment_method_title(),
-			'customer_note'        => $order->get_customer_note(),
-		) );
-
-		// Kopiowanie meta danych zamówienia
-		$new_order->update_meta_data( '_order_split', 'yes' );
-		$new_order->update_meta_data( '_split_from_order', $order->get_id() );
-
-		if ( $order->get_meta( '_nip' ) ) {
-			$new_order->update_meta_data( '_nip', $order->get_meta( '_nip' ) );
-		}
-		if ( $order->get_meta( '_fv_vat' ) ) {
-			$new_order->update_meta_data( '_fv_vat', $order->get_meta( '_fv_vat' ) );
-		}
-		if ( $order->get_meta( '_is_b2b_order' ) ) {
-			$new_order->update_meta_data( '_is_b2b_order', $order->get_meta( '_is_b2b_order' ) );
-		}
-
-		$order->update_meta_data( '_order_split', 'yes' );
-		$order->update_meta_data( '_split_to_order', $new_order->get_id() );
-
-		return $new_order;
 	}
 
 	/**

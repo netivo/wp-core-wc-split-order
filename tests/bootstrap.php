@@ -7,6 +7,8 @@ if ( file_exists( $autoload ) ) {
 	require_once $autoload;
 }
 
+require_once __DIR__ . '/Stubs/WC_Order_Item_Product.php';
+
 // Minimal WordPress function stubs used by the module
 if ( ! function_exists( 'get_template_directory' ) ) {
 	function get_template_directory() {
