@@ -54,7 +54,8 @@ final class SplitterTest extends TestCase {
 	private function order( array $items, array &$added = array(), array &$removed = array() ) {
 		$order = Mockery::mock( 'WC_Order' );
 		$order->shouldReceive( 'get_items' )->andReturn( $items );
-		$order->shouldReceive( 'get_item' )->andReturnUsing( fn( $id ) => $items[ $id ] ?? false );
+		// Like WooCommerce, get_item() returns a fresh copy loaded from the database, not the order's own instance.
+		$order->shouldReceive( 'get_item' )->andReturnUsing( fn( $id ) => isset( $items[ $id ] ) ? clone $items[ $id ] : false );
 		$order->shouldReceive( 'add_item' )->andReturnUsing( function ( $item ) use ( &$added ) {
 			$added[] = $item;
 		} );

@@ -1,5 +1,9 @@
 # Changelog
 
+## Version 1.1.3
+
+- Fixed source order total not being recalculated after a partial item split in the admin panel (item was changed on a copy loaded from the database instead of the order instance)
+
 ## Version 1.1.2
 
 - Fixed admin split failing with "-1" response: the meta box form duplicated the meta box wrapper ID, so the script read the nonce and order ID from the wrong element

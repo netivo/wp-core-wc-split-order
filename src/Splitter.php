@@ -220,8 +220,11 @@ class Splitter {
 	 */
 	public function move_items( WC_Order $source, WC_Order $target, array $quantities ): array {
 		$moved = array();
+		// Use the order's own item instances: WC_Order::get_item() loads a fresh copy from the database by default,
+		// so changes made to it would be ignored by $source->calculate_totals().
+		$items = $source->get_items();
 		foreach ( $quantities as $item_id => $qty ) {
-			$item = $source->get_item( $item_id );
+			$item = $items[ $item_id ] ?? null;
 			if ( ! $item instanceof WC_Order_Item_Product ) {
 				continue;
 			}
