@@ -1,5 +1,10 @@
 # Changelog
 
+## Version 1.1.4
+
+- Split option (and doubled shipping) is not offered at checkout when every product in the cart is missing in stock - the split would leave the original order with shipping only. Missing stock labels are still shown
+- Checkout split is skipped when every order item is missing in stock
+
 ## Version 1.1.3
 
 - Fixed source order total not being recalculated after a partial item split in the admin panel (item was changed on a copy loaded from the database instead of the order instance)

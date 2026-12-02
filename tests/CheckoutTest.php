@@ -141,7 +141,7 @@ final class CheckoutTest extends TestCase {
 	}
 
 	public function test_split_option_row_shows_wait_notice_when_not_split(): void {
-		$this->setup_cart( array( 'a' => array( 0, 5 ) ), false );
+		$this->setup_cart( array( 'a' => array( 0, 5 ), 'b' => array( 10, 1 ) ), false );
 
 		ob_start();
 		( new Checkout() )->add_split_shipping_option_in_table();
@@ -154,7 +154,7 @@ final class CheckoutTest extends TestCase {
 	}
 
 	public function test_split_option_row_shows_split_notice_when_split(): void {
-		$this->setup_cart( array( 'a' => array( 0, 5 ) ), true );
+		$this->setup_cart( array( 'a' => array( 0, 5 ), 'b' => array( 10, 1 ) ), true );
 
 		ob_start();
 		( new Checkout() )->add_split_shipping_option_in_table();
@@ -173,5 +173,60 @@ final class CheckoutTest extends TestCase {
 		( new Checkout() )->add_split_shipping_option_in_table();
 
 		$this->assertSame( '', ob_get_clean() );
+	}
+
+	public function test_split_option_row_hidden_when_every_product_is_missing(): void {
+		$this->setup_cart( array( 'a' => array( 10, 50 ), 'b' => array( 0, 1 ) ), true );
+
+		ob_start();
+		( new Checkout() )->add_split_shipping_option_in_table();
+
+		$this->assertSame( '', ob_get_clean() );
+	}
+
+	public function test_missing_label_still_shown_when_every_product_is_missing(): void {
+		$this->setup_cart( array( 'a' => array( 10, 50 ) ) );
+
+		$this->assertStringContainsString(
+			'Brakuje 40 z 50 szt.',
+			( new Checkout() )->add_missing_stock_label( 'Kawa', array( 'quantity' => 50 ), 'a' )
+		);
+	}
+
+	private function rate( float $cost ): object {
+		return (object) array( 'cost' => $cost, 'taxes' => array( 1 => $cost * 0.23 ), 'label' => 'Kurier' );
+	}
+
+	public function test_shipping_not_doubled_when_every_product_is_missing(): void {
+		$this->setup_cart( array( 'a' => array( 10, 50 ) ), true );
+
+		$rates = ( new Checkout() )->update_shipping_costs( array( 'flat' => $this->rate( 10 ) ), array() );
+
+		$this->assertEquals( 10, $rates['flat']->cost );
+		$this->assertSame( 'Kurier', $rates['flat']->label );
+	}
+
+	public function test_shipping_doubled_when_split_is_possible_and_selected(): void {
+		$this->setup_cart( array( 'a' => array( 10, 50 ), 'b' => array( 10, 1 ) ), true );
+
+		$rates = ( new Checkout() )->update_shipping_costs( array( 'flat' => $this->rate( 10 ) ), array() );
+
+		$this->assertEquals( 20, $rates['flat']->cost );
+		$this->assertStringContainsString( '(podwójna dostawa)', $rates['flat']->label );
+	}
+
+	public function test_split_order_skipped_when_every_order_item_is_missing(): void {
+		$order = Mockery::mock( 'WC_Order' );
+		$order->shouldReceive( 'get_meta' )->with( '_order_split' )->andReturn( '' );
+		$order->shouldReceive( 'get_meta' )->with( '_order_to_split' )->andReturn( 'yes' );
+		$order->shouldReceive( 'get_items' )->andReturn( array( 1 => new \WC_Order_Item_Product() ) );
+
+		$splitter = Mockery::mock( \Netivo\Module\WooCommerce\SplitOrder\Splitter::class );
+		$splitter->shouldReceive( 'get_missing_in_order' )->andReturn( array( 1 => 40 ) );
+		$splitter->shouldNotReceive( 'clone_order' );
+
+		$method = new \ReflectionMethod( Checkout::class, 'split_order' );
+
+		$this->assertSame( 0, $method->invoke( new Checkout( $splitter ), $order ) );
 	}
 }

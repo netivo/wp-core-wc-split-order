@@ -125,7 +125,8 @@ class Checkout {
 
 	/**
 	 * Appends an "out of stock" label to the names of cart items that are (partially) unavailable,
-	 * in the cart and in the checkout order review. Shown only when the order can be split (respects module config).
+	 * in the cart and in the checkout order review. Shown in the split context (respects module config), also when
+	 * the split option itself is not offered because every product is missing.
 	 *
 	 * @param string $name Item name HTML.
 	 * @param array $cart_item Cart item data.
@@ -135,7 +136,7 @@ class Checkout {
 	 */
 	public function add_missing_stock_label( $name, $cart_item, $cart_item_key ): string {
 		$name = (string) $name;
-		if ( ! $this->can_order_be_split() ) {
+		if ( ! $this->has_missing_products() ) {
 			return $name;
 		}
 
@@ -441,37 +442,45 @@ class Checkout {
 	}
 
 	/**
-	 * Determines whether an order can be split based on the current module configuration
-	 * and order context.
+	 * Determines whether the split option is enabled for the current context, based on the module
+	 * configuration ('always', 'b2b_only' or 'client_only') and on whether it is a B2B context.
 	 *
-	 * The method checks the configuration for when to split orders ('always', 'b2b_only',
-	 * or 'client_only') and evaluates the context, such as whether it is a B2B or client-specific
-	 * scenario. It also ensures there are eligible products to split in the order.
+	 * @return bool
+	 */
+	protected function is_split_context(): bool {
+		$b2b_available = class_exists( '\Netivo\Module\WooCommerce\B2B\Module' );
+
+		return match ( Module::when_to_split_order() ) {
+			'always' => true,
+			'b2b_only' => $b2b_available && \Netivo\Module\WooCommerce\B2B\Module::is_b2b_context(),
+			'client_only' => ! $b2b_available || ! \Netivo\Module\WooCommerce\B2B\Module::is_b2b_context(),
+			default => false,
+		};
+	}
+
+	/**
+	 * Determines whether the cart contains products missing in stock (in the split context).
+	 * Used to mark missing products in the cart and checkout.
+	 *
+	 * @return bool
+	 */
+	protected function has_missing_products(): bool {
+		return $this->is_split_context() && ! empty( $this->get_products_to_split() );
+	}
+
+	/**
+	 * Determines whether the order can be split: some products are missing in stock and at least one
+	 * product is fully available. When every product is missing, all of them would go to the split order
+	 * and the original order would be left with shipping only, so the split option is not offered.
 	 *
 	 * @return bool True if the order can be split, false otherwise.
 	 */
 	protected function can_order_be_split(): bool {
-		if ( Module::when_to_split_order() == 'always' ) {
-			return ! empty( $this->get_products_to_split() );
-		}
-		if ( Module::when_to_split_order() == 'b2b_only' ) {
-			if ( class_exists( '\Netivo\Module\WooCommerce\B2B\Module' ) ) {
-				if ( \Netivo\Module\WooCommerce\B2B\Module::is_b2b_context() ) {
-					return ! empty( $this->get_products_to_split() );
-				}
-			}
-		}
-		if ( Module::when_to_split_order() == 'client_only' ) {
-			if ( class_exists( '\Netivo\Module\WooCommerce\B2B\Module' ) ) {
-				if ( ! \Netivo\Module\WooCommerce\B2B\Module::is_b2b_context() ) {
-					return ! empty( $this->get_products_to_split() );
-				}
-			} else {
-				return ! empty( $this->get_products_to_split() );
-			}
+		if ( ! $this->has_missing_products() ) {
+			return false;
 		}
 
-		return false;
+		return count( $this->get_products_to_split() ) < count( WC()->cart->get_cart() );
 	}
 
 	/**
@@ -543,6 +552,11 @@ class Checkout {
 
 		$products_to_split = $this->get_products_to_split( $order );
 		if ( empty( $products_to_split ) ) {
+			return 0;
+		}
+		// Every product is missing (e.g. stock changed after the cart was shown) - splitting would leave
+		// the original order with shipping only, so the order stays whole and waits for all products.
+		if ( count( $products_to_split ) >= count( $order->get_items() ) ) {
 			return 0;
 		}
 
