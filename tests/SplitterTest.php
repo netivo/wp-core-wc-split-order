@@ -280,4 +280,27 @@ final class SplitterTest extends TestCase {
 		$this->assertSame( 30, $source_meta['_split_to_order'] );
 		$this->assertSame( array( 20, 30 ), $source_meta['_split_to_orders'] );
 	}
+
+	public function test_clone_order_keeps_source_currency_and_tax_mode(): void {
+		$props = array();
+		$new   = Mockery::mock( 'WC_Order' );
+		$new->shouldIgnoreMissing();
+		$new->shouldReceive( 'get_id' )->andReturn( 30 );
+		$new->shouldReceive( 'set_props' )->once()->andReturnUsing( function ( $p ) use ( &$props ) {
+			$props = $p;
+		} );
+
+		Functions\when( 'wc_create_order' )->justReturn( $new );
+
+		$source = Mockery::mock( 'WC_Order' );
+		$source->shouldIgnoreMissing( '' );
+		$source->shouldReceive( 'get_id' )->andReturn( 5 );
+		$source->shouldReceive( 'get_currency' )->andReturn( 'EUR' );
+		$source->shouldReceive( 'get_prices_include_tax' )->andReturn( true );
+
+		( new Splitter() )->clone_order( $source );
+
+		$this->assertSame( 'EUR', $props['currency'] );
+		$this->assertTrue( $props['prices_include_tax'] );
+	}
 }

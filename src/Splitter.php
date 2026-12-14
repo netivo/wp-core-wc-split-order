@@ -140,7 +140,11 @@ class Splitter {
 			'customer_id' => $order->get_customer_id(),
 		) );
 
+		// Amounts are copied as-is, so the new order must keep the source currency and tax mode,
+		// otherwise wc_create_order() falls back to the store default (e.g. 12 EUR would become 12 PLN).
 		$new_order->set_props( array(
+			'currency'             => $order->get_currency(),
+			'prices_include_tax'   => $order->get_prices_include_tax(),
 			'billing_first_name'   => $order->get_billing_first_name(),
 			'billing_last_name'    => $order->get_billing_last_name(),
 			'billing_company'      => $order->get_billing_company(),
