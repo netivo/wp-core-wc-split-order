@@ -1,5 +1,9 @@
 # Changelog
 
+## Version 1.1.5
+
+- Fixed split orders (admin and checkout) getting the store default currency instead of the source order currency (e.g. 12 EUR became 12 PLN); tax mode (prices include tax) is copied as well
+
 ## Version 1.1.4
 
 - Split option (and doubled shipping) is not offered at checkout when every product in the cart is missing in stock - the split would leave the original order with shipping only. Missing stock labels are still shown
